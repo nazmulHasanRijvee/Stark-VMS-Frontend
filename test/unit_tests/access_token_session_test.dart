@@ -73,6 +73,7 @@ void main() {
 
     test('initial state has no session', () async {
       expect(tokenManager.hasSession, isFalse);
+      
       expect(await tokenManager.accessToken, isNull);
     });
 

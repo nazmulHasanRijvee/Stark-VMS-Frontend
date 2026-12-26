@@ -5,6 +5,7 @@ import '../../../../data/repositories/auth_repository_impl.dart';
 import '../../../../data/repositories/router_repository_impl.dart';
 import '../../../../domain/repositories/auth_repository.dart';
 import '../../../core/application_state/localization_provider/localization_provider.dart';
+import '../../../core/application_state/session_status_provider/session_status_provider.dart';
 import '../../../core/application_state/theme_mode_provider/theme_mode_provider.dart';
 
 /// State representation for authentication in Stark VMS.
@@ -63,12 +64,29 @@ class AuthNotifier extends Notifier<AuthState> {
     final routerRepo = ref.watch(routerRepoProvider);
     Future.microtask(() async {
       final hasSession = await routerRepo.hasSession();
+
       if (hasSession && !state.isAuthenticated) {
         state = state.copyWith(
           isAuthenticated: true,
           userName: cachedName ?? '',
           userEmail: cachedEmail ?? '',
         );
+      }
+    });
+
+    // Keep AuthState in sync when an active session is cleared externally
+    // (e.g. HTTP 401), so GoRouter's refreshListenable redirects to login.
+    ref.listen<AsyncValue<SessionStatus>>(sessionStatusProvider, (prev, next) {
+      final wasAuthenticated =
+          prev is AsyncData<SessionStatus> &&
+          prev.value == SessionStatus.authenticated;
+          
+      final isNowUnauthenticated =
+          next is AsyncData<SessionStatus> &&
+          next.value == SessionStatus.unauthenticated;
+
+      if (wasAuthenticated && isNowUnauthenticated && state.isAuthenticated) {
+        state = AuthState.initial();
       }
     });
 
@@ -102,6 +120,7 @@ class AuthNotifier extends Notifier<AuthState> {
     if (success) {
       final cachedName = _repository.getCachedUserName();
       final cachedEmail = _repository.getCachedUserEmail();
+
       state = state.copyWith(
         isAuthenticated: true,
         userName: cachedName ?? '',
@@ -109,8 +128,10 @@ class AuthNotifier extends Notifier<AuthState> {
         errorMessage: null,
         isLoading: false,
       );
+
       await ref.read(themeModeProvider.notifier).persistCurrentTheme();
       await ref.read(localizationProvider.notifier).persistCurrentLocale();
+      
       return true;
     } else {
       state = state.copyWith(
